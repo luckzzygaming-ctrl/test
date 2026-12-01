@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AR v3: Robot Lengan + Monitoring IoT</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    #info {
+      position: fixed; left: 0; right: 0; top: 0; z-index: 9999;
+      padding: 10px 14px; font: 14px/1.4 sans-serif;
+      background: rgba(0,0,0,.8); color: #fff; text-align: center;
+    }
+    #info.error { background: #b71c1c; }
+  </style>
+</head>
+<body>
+  <div id="info">Memeriksa file...</div>
+
+  <!-- Scene baru dimasukkan ke halaman SETELAH A-Frame dan AR.js selesai dimuat -->
+  <template id="tpl-scene">
+    <a-scene embedded vr-mode-ui="enabled: false"
+             renderer="alpha: true; antialias: true"
+             arjs="sourceType: webcam; debugUIEnabled: false; detectionMode: mono; cameraParametersUrl: camera_para.dat;">
+      <a-assets>
+        <canvas id="dash" width="512" height="256"></canvas>
+      </a-assets>
+
+      <a-marker type="pattern" url="patt.hiro">
+        <a-entity scale="0.5 0.5 0.5">
+          <a-cylinder position="0 0.1 0" radius="0.4" height="0.2" color="#455A64"></a-cylinder>
+          <a-entity position="0 0.2 0"
+                    animation="property: rotation; to: 0 360 0; loop: true; dur: 12000; easing: linear">
+            <a-box position="0 0.4 0" width="0.2" height="0.8" depth="0.2" color="#FF6F00"></a-box>
+            <a-entity position="0 0.8 0"
+                      animation="property: rotation; to: 0 0 40; dir: alternate; loop: true; dur: 2500; easing: easeInOutSine">
+              <a-box position="0.4 0 0" width="0.8" height="0.15" depth="0.15" color="#FFA000"></a-box>
+              <a-sphere position="0.85 0 0" radius="0.1" color="#D32F2F"></a-sphere>
+            </a-entity>
+          </a-entity>
+
+          <a-plane id="panel" position="0 1.9 0" width="1.6" height="0.8"
+                   material="src: #dash; shader: flat"></a-plane>
+        </a-entity>
+      </a-marker>
+
+      <a-entity camera></a-entity>
+    </a-scene>
+  </template>
+
+  <script>
+    const info = document.getElementById("info");
+    function tampil(pesan, galat) { info.className = galat ? "error" : ""; info.textContent = pesan; }
+
+    window.addEventListener("error", (e) => {
+      if (e.target && e.target.tagName === "SCRIPT") return;
+      tampil("Galat: " + (e.message || "tidak diketahui"), true);
+    });
+    window.addEventListener("unhandledrejection", (e) => {
+      tampil("Galat: " + (e.reason && e.reason.message ? e.reason.message : e.reason), true);
+    });
+
+    function gambar(suhu, arus, bahaya) {
+      const c = document.getElementById("dash");
+      if (!c) return;
+      const g = c.getContext("2d");
+      const warna = bahaya ? "#F44336" : "#4CAF50";
+      g.fillStyle = "#101820"; g.fillRect(0, 0, 512, 256);
+      g.textAlign = "center";
+      g.fillStyle = "#FFFFFF"; g.font = "bold 34px sans-serif";
+      g.fillText("MONITORING MOTOR", 256, 52);
+      g.fillStyle = warna; g.font = "bold 40px sans-serif";
+      g.fillText("Suhu: " + (suhu == null ? "--" : suhu.toFixed(1)) + " C", 256, 118);
+      g.fillText("Arus: " + (arus == null ? "--" : arus.toFixed(2)) + " A", 256, 170);
+      g.font = "bold 32px sans-serif";
+      g.fillText(bahaya ? "Status: OVERHEAT!" : "Status: NORMAL", 256, 225);
+      const panel = document.getElementById("panel");
+      const mesh = panel && panel.getObject3D && panel.getObject3D("mesh");
+      if (mesh && mesh.material && mesh.material.map) mesh.material.map.needsUpdate = true;
+    }
+
+    function mulaiScene() {
+      document.body.appendChild(document.getElementById("tpl-scene").content.cloneNode(true));
+      gambar(null, null, false);
+      tampil("Izinkan akses kamera, lalu arahkan ke marker Hiro.");
+      const marker = document.querySelector("a-marker");
+      marker.addEventListener("markerFound", () => { info.style.display = "none"; });
+      marker.addEventListener("markerLost", () => {
+        info.style.display = "block";
+        tampil("Marker tidak terlihat. Arahkan kamera ke marker Hiro.");
+      });
+    }
+
+    // Muat skrip berurutan; setiap skrip punya beberapa sumber cadangan
+    function muatSkrip(daftar, ok, gagal, i = 0) {
+      if (i >= daftar.length) return gagal();
+      const s = document.createElement("script");
+      s.src = daftar[i];
+      s.onload = ok;
+      s.onerror = () => muatSkrip(daftar, ok, gagal, i + 1);
+      document.head.appendChild(s);
+    }
+
+    async function cekFile(nama) {
+      try { const r = await fetch(nama, { method: "GET", cache: "no-store" }); return r.ok; }
+      catch (e) { return false; }
+    }
+
+    (async function utama() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        tampil("Kamera tidak tersedia. Pastikan halaman dibuka lewat HTTPS dengan Chrome/Safari terbaru.", true);
+        return;
+      }
+      // File yang harus ada di folder yang sama dengan halaman ini
+      const hilang = [];
+      for (const f of ["patt.hiro", "camera_para.dat"]) if (!(await cekFile(f))) hilang.push(f);
+      if (hilang.length) {
+        tampil("File belum ada di folder ini: " + hilang.join(", ") + ". Unggah ke repo GitHub, sejajar dengan halaman ini.", true);
+        return;
+      }
+      tampil("Memuat A-Frame...");
+      muatSkrip(
+        ["https://aframe.io/releases/1.3.0/aframe.min.js", "https://cdn.jsdelivr.net/npm/aframe@1.3.0/dist/aframe.min.js", "aframe.min.js"],
+        () => {
+          tampil("Memuat AR.js...");
+          muatSkrip(
+            ["aframe-ar.js", "https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/aframe/build/aframe-ar.js"],
+            mulaiScene,
+            () => tampil("aframe-ar.js tidak ditemukan. Unggah file itu ke folder yang sama dengan halaman ini.", true)
+          );
+        },
+        () => tampil("A-Frame gagal dimuat. Jaringan/ekstensi memblokirnya.", true)
+      );
+    })();
+
+    const BATAS_SUHU = 70;
+    setInterval(() => {
+      const suhu = 45 + Math.random() * 35;
+      const arus = 1.2 + Math.random() * 1.8;
+      gambar(suhu, arus, suhu > BATAS_SUHU);
+    }, 1500);
+  </script>
+</body>
+</html>
